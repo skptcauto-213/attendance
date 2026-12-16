@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sri Krishna Polytechnic College Daily Attendance</title>
+<script src="https://accounts.google.com/gsi/client" async></script>
+<script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/dist/face-api.js"></script>
+<style>
+  :root { color-scheme: light dark; --accent: #0b6e69; }
+  body { font: 17px/1.5 system-ui, sans-serif; max-width: 420px; margin: auto; padding: 20px; }
+  h1 { color: var(--accent); font-size: 1.5rem; }
+  input, button { box-sizing: border-box; width: 100%; font: inherit; padding: 12px; margin: 6px 0; border-radius: 8px; border: 1px solid var(--accent); }
+  button { background: var(--accent); color: white; }
+  button:disabled { opacity: .5; }
+  video { width: 100%; border-radius: 12px; transform: scaleX(-1); }
+</style>
+</head>
+<body>
+<h1>Sri Krishna Polytechnic College Daily Attendance</h1>
+<div id="signin"></div>
+<input id="reg" placeholder="Register number">
+<video id="video" autoplay muted playsinline></video>
+<button id="register">Register my face (first time)</button>
+<button id="mark">Mark attendance</button>
+<p id="msg" role="status">Sign in with your Google account.</p>
+
+<script>
+const CLIENT_ID = '1090958622652-d923b3tgn26dlb1heonisi7mon684o9b.apps.googleusercontent.com';
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyRAktCOjvShmdR9P2prSvS4AJpVtHHob2p5eYVWLlM58hf6DXeQsdf_bzRuxSlUl-Z/exec';
+const MODELS = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/model/';
+const $ = id => document.getElementById(id);
+const say = text => $('msg').textContent = text;
+let token, ready;
+
+window.onload = () => {
+  google.accounts.id.initialize({ client_id: CLIENT_ID, callback: r => { token = r.credential; say('Signed in. Enter your register number.'); } });
+  google.accounts.id.renderButton($('signin'), { theme: 'outline' });
+};
+
+async function start() {
+  await Promise.all([
+    faceapi.nets.tinyFaceDetector.loadFromUri(MODELS),
+    faceapi.nets.faceLandmark68Net.loadFromUri(MODELS),
+    faceapi.nets.faceRecognitionNet.loadFromUri(MODELS)
+  ]);
+  $('video').srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+  await $('video').play();
+}
+
+// Waits for a closed-mouth face, then an open mouth from the same person
+async function capture() {
+  let first, photo;
+  const end = Date.now() + 20000;
+  say('Look at the camera with your mouth closed.');
+  while (Date.now() < end) {
+    await new Promise(r => setTimeout(r, 200));
+    const all = await faceapi.detectAllFaces($('video'), new faceapi.TinyFaceDetectorOptions())
+      .withFaceLandmarks().withFaceDescriptors();
+    if (all.length !== 1) continue;
+    const p = all[0].landmarks.positions;
+    const open = Math.hypot(p[62].x - p[66].x, p[62].y - p[66].y) /
+                 Math.hypot(p[60].x - p[64].x, p[60].y - p[64].y);
+    if (!first && open < 0.15) {
+      first = all[0].descriptor;
+      const c = document.createElement('canvas');
+      c.width = 320;
+      c.height = 320 * $('video').videoHeight / $('video').videoWidth;
+      c.getContext('2d').drawImage($('video'), 0, 0, c.width, c.height);
+      photo = c.toDataURL('image/jpeg', 0.7).split(',')[1];
+      say('Now open your mouth.');
+    } else if (first && open > 0.35 && faceapi.euclideanDistance(first, all[0].descriptor) < 0.6) {
+      return { face: Array.from(first), photo };
+    }
+  }
+  throw new Error('Face check timed out. Try again in good light.');
+}
+
+const locate = () => new Promise((ok, no) => navigator.geolocation.getCurrentPosition(
+  p => ok(p.coords), () => no(new Error('Turn on location and allow access.')),
+  { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }));
+
+async function run(action) {
+  if (!token || !$('reg').value.trim()) return say('Sign in and enter your register number first.');
+  $('register').disabled = $('mark').disabled = true;
+  try {
+    say('Starting camera…');
+    await (ready ||= start());
+    const shot = await capture();
+    say('Getting location…');
+    const at = await locate();
+    say('Saving…');
+    const res = await fetch(SCRIPT_URL, { method: 'POST', body: JSON.stringify({
+      action, token, regNo: $('reg').value, ...shot,
+      lat: at.latitude, lng: at.longitude, accuracy: at.accuracy }) });
+    say((await res.json()).message);
+  } catch (e) {
+    ready = null;
+    say(e.message);
+  }
+  $('register').disabled = $('mark').disabled = false;
+}
+
+$('register').onclick = () => run('register');
+$('mark').onclick = () => run('mark');
+</script>
+</body>
+</html>
