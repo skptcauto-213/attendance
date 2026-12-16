@@ -18,12 +18,12 @@
 </head>
 <body>
 <h1>Sri Krishna Polytechnic College Daily Attendance</h1>
+<p id="msg" role="status" style="font-weight:bold;border:2px solid var(--accent);border-radius:8px;padding:10px">Sign in with your Google account.</p>
 <div id="signin"></div>
 <input id="reg" placeholder="Register number">
 <video id="video" autoplay muted playsinline></video>
 <button id="register">Register my face (first time)</button>
 <button id="mark">Mark attendance</button>
-<p id="msg" role="status">Sign in with your Google account.</p>
 
 <script>
 const CLIENT_ID = '1090958622652-d923b3tgn26dlb1heonisi7mon684o9b.apps.googleusercontent.com';
@@ -32,6 +32,8 @@ const MODELS = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/model/'
 const $ = id => document.getElementById(id);
 const say = text => $('msg').textContent = text;
 let token, ready;
+window.onerror = m => say('Error: ' + m);
+window.onunhandledrejection = e => say('Error: ' + e.reason);
 
 window.onload = () => {
   google.accounts.id.initialize({ client_id: CLIENT_ID, callback: r => { token = r.credential; say('Signed in. Enter your register number.'); } });
