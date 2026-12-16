@@ -53,17 +53,18 @@ async function start() {
 // Waits for a closed-mouth face, then an open mouth from the same person
 async function capture() {
   let first, photo;
-  const end = Date.now() + 20000;
+  const end = Date.now() + 60000;
   say('Look at the camera with your mouth closed.');
   while (Date.now() < end) {
     await new Promise(r => setTimeout(r, 200));
     const all = await faceapi.detectAllFaces($('video'), new faceapi.TinyFaceDetectorOptions())
       .withFaceLandmarks().withFaceDescriptors();
-    if (all.length !== 1) continue;
+    if (all.length !== 1) { say(all.length ? 'Only one face should be visible.' : 'No face found. Come closer and face the light.'); continue; }
     const p = all[0].landmarks.positions;
     const open = Math.hypot(p[62].x - p[66].x, p[62].y - p[66].y) /
                  Math.hypot(p[60].x - p[64].x, p[60].y - p[64].y);
-    if (!first && open < 0.15) {
+    say((first ? 'Face found. Now OPEN your mouth wide.' : 'Face found. CLOSE your mouth.') + ' (mouth ' + open.toFixed(2) + ')');
+    if (!first && open < 0.2) {
       first = all[0].descriptor;
       const c = document.createElement('canvas');
       c.width = 320;
@@ -71,7 +72,7 @@ async function capture() {
       c.getContext('2d').drawImage($('video'), 0, 0, c.width, c.height);
       photo = c.toDataURL('image/jpeg', 0.7).split(',')[1];
       say('Now open your mouth.');
-    } else if (first && open > 0.35 && faceapi.euclideanDistance(first, all[0].descriptor) < 0.6) {
+    } else if (first && open > 0.28 && faceapi.euclideanDistance(first, all[0].descriptor) < 0.65) {
       return { face: Array.from(first), photo };
     }
   }
