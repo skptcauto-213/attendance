@@ -50,31 +50,44 @@ async function start() {
   await $('video').play();
 }
 
-// Waits for a closed-mouth face, then an open mouth from the same person
+// Front, left, right, up, down. Each step moves on by itself.
 async function capture() {
-  let first, photo;
-  const end = Date.now() + 60000;
-  say('Look at the camera with your mouth closed.');
+  const steps = [
+    ['Look straight at the camera', (x, y) => x > 0.4 && x < 0.6],
+    ['Turn your face LEFT', (x) => x > 0.62],
+    ['Turn your face RIGHT', (x) => x < 0.38],
+    ['Look UP', (x, y, base) => y < base - 0.06],
+    ['Look DOWN', (x, y, base) => y > base + 0.06],
+    ['Look straight again', (x, y) => x > 0.4 && x < 0.6]
+  ];
+  let step = 0, first, photo, base;
+  const end = Date.now() + 90000;
+  say('Starting face check…');
   while (Date.now() < end) {
-    await new Promise(r => setTimeout(r, 200));
+    await new Promise(r => setTimeout(r, 150));
     const all = await faceapi.detectAllFaces($('video'), new faceapi.TinyFaceDetectorOptions())
       .withFaceLandmarks().withFaceDescriptors();
-    if (all.length !== 1) { say(all.length ? 'Only one face should be visible.' : 'No face found. Come closer and face the light.'); continue; }
+    if (all.length !== 1) { say(all.length ? 'Only one face, please.' : 'Show your face to the camera.'); continue; }
     const p = all[0].landmarks.positions;
-    const open = Math.hypot(p[62].x - p[66].x, p[62].y - p[66].y) /
-                 Math.hypot(p[60].x - p[64].x, p[60].y - p[64].y);
-    say((first ? 'Face found. Now OPEN your mouth wide.' : 'Face found. CLOSE your mouth.') + ' (mouth ' + open.toFixed(2) + ')');
-    if (!first && open < 0.2) {
+    const x = (p[30].x - p[0].x) / (p[16].x - p[0].x);
+    const eyes = (p[36].y + p[45].y) / 2;
+    const y = (p[30].y - eyes) / (p[8].y - eyes);
+    say('Step ' + (step + 1) + ' of 6: ' + steps[step][0]);
+    if (!steps[step][1](x, y, base)) continue;
+    if (step === 0) {
       first = all[0].descriptor;
+      base = y;
       const c = document.createElement('canvas');
       c.width = 320;
       c.height = 320 * $('video').videoHeight / $('video').videoWidth;
       c.getContext('2d').drawImage($('video'), 0, 0, c.width, c.height);
       photo = c.toDataURL('image/jpeg', 0.7).split(',')[1];
-      say('Now open your mouth.');
-    } else if (first && open > 0.28 && faceapi.euclideanDistance(first, all[0].descriptor) < 0.65) {
-      return { face: Array.from(first), photo };
     }
+    if (step === 5) {
+      if (faceapi.euclideanDistance(first, all[0].descriptor) < 0.6) return { face: Array.from(first), photo };
+      continue;
+    }
+    step++;
   }
   throw new Error('Face check timed out. Try again in good light.');
 }
